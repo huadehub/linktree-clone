@@ -22,6 +22,12 @@ export default async function Home() {
           </li>
         ))}
       </ul>
+      <Link
+        href="/dashboard"
+        className="text-sm font-medium underline underline-offset-4 hover:text-zinc-600 dark:hover:text-zinc-300"
+      >
+        Edit your links
+      </Link>
     </main>
   );
 }
