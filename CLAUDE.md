@@ -12,7 +12,7 @@ A "link in bio" app: each user gets a public page at `/<username>` with their na
 - **Tailwind CSS v4**: configured in CSS (`src/app/globals.css`, `@import "tailwindcss"` + `@theme`). There is no `tailwind.config.js`.
 - **ESLint** (flat config, `eslint-config-next`).
 - **npm** is the package manager (`package-lock.json` is committed).
-- Deploys to **Vercel** with zero config: import the repo in Vercel, framework preset "Next.js", no env vars needed yet.
+- Deploys to **Vercel**: import the repo in Vercel, no env vars needed yet. `vercel.json` pins `"framework": "nextjs"` so the project builds as Next.js even if the dashboard preset is wrong (a preset of "Other" serves only `public/` and every page 404s).
 
 ## Commands
 
@@ -54,5 +54,5 @@ public/
 
 ## Known behavior
 
-- An unknown username (`/nobody`) renders the not-found UI with a `noindex` robots tag, but the HTTP status is **200**, not 404. With Cache Components the static shell is streamed before `notFound()` runs. If a real 404 status is needed, check the username in `src/proxy.ts` and return a 404 there (see `node_modules/next/dist/docs/app/api-reference/file-conventions/loading.md`, "Status codes").
+- An unknown username (`/nobody`) renders the not-found UI with a `noindex` robots tag. On Vercel it returns a **404**. Locally under `next start` it returns **200**, because with Cache Components the static shell is streamed before `notFound()` runs. Don't "fix" the local 200; it only matters if the app is self-hosted, in which case check the username in `src/proxy.ts` and return a 404 there (see `node_modules/next/dist/docs/app/api-reference/file-conventions/loading.md`, "Status codes").
 - `next dev` / `next build` may rewrite the managed blocks in `AGENTS.md`. Commit those changes rather than reverting them.
