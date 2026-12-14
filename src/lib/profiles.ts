@@ -27,7 +27,10 @@ export type Profile = {
   links: ProfileLink[];
 };
 
-export type ProfileEdit = Pick<Profile, "name" | "bio" | "links">;
+/** Fields saved by the profile form. Links are edited one at a time (see the link writes below). */
+export type ProfileEdit = Pick<Profile, "name" | "bio">;
+
+export type LinkInput = Pick<ProfileLink, "title" | "url">;
 
 const profiles: Profile[] = [
   {
@@ -160,14 +163,80 @@ export async function createProfile(
 
 /** Updates the profile owned by `ownerId`. There is no way to target someone else's. */
 export async function updateOwnProfile(ownerId: string, edit: ProfileEdit): Promise<Profile> {
-  const profile = profiles.find((p) => p.ownerId === ownerId);
+  const profile = ownProfile(ownerId);
   if (!profile) throw new ProfileError("You don't have a page yet.");
 
   profile.name = edit.name;
   profile.bio = edit.bio;
-  profile.links = edit.links;
 
-  updateTag(usernameTag(profile.username));
-  updateTag(ownerTag(ownerId));
+  invalidate(profile);
   return structuredClone(profile);
+}
+
+// Link writes. Like `updateOwnProfile`, each only touches the profile owned by
+// `ownerId`, and returns null when that profile or the link doesn't exist.
+
+export async function addLink(ownerId: string, input: LinkInput): Promise<ProfileLink | null> {
+  const profile = ownProfile(ownerId);
+  if (!profile) return null;
+  const link: ProfileLink = { id: crypto.randomUUID(), ...input };
+  profile.links.push(link);
+  invalidate(profile);
+  return structuredClone(link);
+}
+
+export async function updateLink(
+  ownerId: string,
+  linkId: string,
+  input: LinkInput,
+): Promise<ProfileLink | null> {
+  const profile = ownProfile(ownerId);
+  const link = profile?.links.find((l) => l.id === linkId);
+  if (!profile || !link) return null;
+  Object.assign(link, input);
+  invalidate(profile);
+  return structuredClone(link);
+}
+
+export async function deleteLink(ownerId: string, linkId: string): Promise<ProfileLink | null> {
+  const profile = ownProfile(ownerId);
+  if (!profile) return null;
+  // Refresh even when the link is already gone, so a stale dashboard drops it.
+  invalidate(profile);
+  const index = profile.links.findIndex((l) => l.id === linkId);
+  if (index === -1) return null;
+  const [deleted] = profile.links.splice(index, 1);
+  return deleted;
+}
+
+/**
+ * Puts the owner's links in the order of `linkIds`, which must contain every
+ * existing link id exactly once. Returns null otherwise.
+ */
+export async function reorderLinks(
+  ownerId: string,
+  linkIds: string[],
+): Promise<ProfileLink[] | null> {
+  const profile = ownProfile(ownerId);
+  if (!profile) return null;
+  // Refresh even on a stale order, so the dashboard shows the current list.
+  invalidate(profile);
+  if (linkIds.length !== profile.links.length) return null;
+  const byId = new Map(profile.links.map((l) => [l.id, l]));
+  const reordered = linkIds.map((id) => byId.get(id));
+  if (new Set(linkIds).size !== linkIds.length || reordered.includes(undefined)) {
+    return null;
+  }
+  profile.links = reordered as ProfileLink[];
+  return structuredClone(profile.links);
+}
+
+function ownProfile(ownerId: string): Profile | undefined {
+  return profiles.find((p) => p.ownerId === ownerId);
+}
+
+/** Refreshes the cached reads of `profile` (its public page and the owner's dashboard). */
+function invalidate(profile: Profile) {
+  updateTag(usernameTag(profile.username));
+  if (profile.ownerId) updateTag(ownerTag(profile.ownerId));
 }
