@@ -1,6 +1,8 @@
 // Fake profile data. Swap `getProfile` / `getAllUsernames` for real database
 // queries later; pages only depend on these functions and types.
 
+import type { ThemeId } from "@/lib/themes";
+
 export type ProfileLink = {
   id: string;
   title: string;
@@ -12,6 +14,8 @@ export type Profile = {
   name: string;
   bio: string;
   avatarUrl: string;
+  /** Page look (colors + button style). See `src/lib/themes.ts`. */
+  theme: ThemeId;
   links: ProfileLink[];
 };
 
@@ -21,6 +25,7 @@ const profiles: Profile[] = [
     name: "Ada Lovelace",
     bio: "Writing the first programs, one punch card at a time.",
     avatarUrl: "/avatars/ada.svg",
+    theme: "classic",
     links: [
       { id: "1", title: "My blog", url: "https://example.com/ada/blog" },
       { id: "2", title: "Notes on the Analytical Engine", url: "https://example.com/ada/notes" },
@@ -33,6 +38,7 @@ const profiles: Profile[] = [
     name: "Sam Rivera",
     bio: "Designer & illustrator. Coffee-powered.",
     avatarUrl: "/avatars/sam.svg",
+    theme: "sunset",
     links: [
       { id: "1", title: "Portfolio", url: "https://example.com/sam" },
       { id: "2", title: "Dribbble", url: "https://dribbble.com" },
@@ -44,6 +50,7 @@ const profiles: Profile[] = [
     name: "River Chen",
     bio: "Podcasts about food, travel and everything in between.",
     avatarUrl: "/avatars/river.svg",
+    theme: "retro",
     links: [
       { id: "1", title: "Latest episode", url: "https://example.com/river/latest" },
       { id: "2", title: "YouTube", url: "https://youtube.com" },
