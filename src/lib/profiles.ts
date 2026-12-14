@@ -1,5 +1,11 @@
-// Fake profile data. Swap `getProfile` / `getAllUsernames` for real database
-// queries later; pages only depend on these functions and types.
+// Fake profile data. Swap the function bodies for real database queries later;
+// pages and server actions only depend on these functions and types.
+//
+// Profiles live in a module-level array, so edits made from /dashboard last
+// only as long as the server process (and on Vercel, only within one function
+// instance). That's fine for a demo; a database fixes it.
+
+import { cacheTag, updateTag } from "next/cache";
 
 export type ProfileLink = {
   id: string;
@@ -9,15 +15,20 @@ export type ProfileLink = {
 
 export type Profile = {
   username: string;
+  /** Clerk user id of the owner. `null` for the demo profiles nobody owns. */
+  ownerId: string | null;
   name: string;
   bio: string;
   avatarUrl: string;
   links: ProfileLink[];
 };
 
+export type ProfileEdit = Pick<Profile, "name" | "bio" | "links">;
+
 const profiles: Profile[] = [
   {
     username: "ada",
+    ownerId: null,
     name: "Ada Lovelace",
     bio: "Writing the first programs, one punch card at a time.",
     avatarUrl: "/avatars/ada.svg",
@@ -30,6 +41,7 @@ const profiles: Profile[] = [
   },
   {
     username: "sam",
+    ownerId: null,
     name: "Sam Rivera",
     bio: "Designer & illustrator. Coffee-powered.",
     avatarUrl: "/avatars/sam.svg",
@@ -41,6 +53,7 @@ const profiles: Profile[] = [
   },
   {
     username: "river",
+    ownerId: null,
     name: "River Chen",
     bio: "Podcasts about food, travel and everything in between.",
     avatarUrl: "/avatars/river.svg",
@@ -51,12 +64,102 @@ const profiles: Profile[] = [
   },
 ];
 
+/** Usernames that would collide with app routes. */
+const RESERVED_USERNAMES = new Set([
+  "api",
+  "dashboard",
+  "sign-in",
+  "sign-up",
+  "settings",
+  "admin",
+  "_next",
+]);
+
+export const USERNAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
+
+const usernameTag = (username: string) => `profile:${username}`;
+const ownerTag = (ownerId: string) => `owner:${ownerId}`;
+const ALL_USERNAMES_TAG = "usernames";
+
+// ---------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------
+
 export async function getProfile(username: string): Promise<Profile | null> {
   "use cache";
-  return profiles.find((p) => p.username === username.toLowerCase()) ?? null;
+  const key = username.toLowerCase();
+  cacheTag(usernameTag(key));
+  return structuredClone(profiles.find((p) => p.username === key) ?? null);
 }
 
 export async function getAllUsernames(): Promise<string[]> {
   "use cache";
+  cacheTag(ALL_USERNAMES_TAG);
   return profiles.map((p) => p.username);
+}
+
+/**
+ * The profile owned by a Clerk user, if any. Callers must pass the id of the
+ * signed-in user (from `auth()`), never an id taken from the request.
+ */
+export async function getProfileByOwner(ownerId: string): Promise<Profile | null> {
+  "use cache";
+  cacheTag(ownerTag(ownerId));
+  return structuredClone(profiles.find((p) => p.ownerId === ownerId) ?? null);
+}
+
+// ---------------------------------------------------------------------------
+// Writes (call only from server actions, after checking `auth()`)
+// ---------------------------------------------------------------------------
+
+export class ProfileError extends Error {}
+
+export async function createProfile(
+  ownerId: string,
+  input: { username: string; name: string; avatarUrl: string },
+): Promise<Profile> {
+  const username = input.username.toLowerCase();
+  if (!USERNAME_PATTERN.test(username)) {
+    throw new ProfileError(
+      "Usernames are 3–30 characters: lowercase letters, numbers and dashes, not starting or ending with a dash.",
+    );
+  }
+  if (RESERVED_USERNAMES.has(username)) {
+    throw new ProfileError("That username is reserved.");
+  }
+  if (profiles.some((p) => p.ownerId === ownerId)) {
+    throw new ProfileError("You already have a page.");
+  }
+  if (profiles.some((p) => p.username === username)) {
+    throw new ProfileError("That username is taken.");
+  }
+
+  const profile: Profile = {
+    username,
+    ownerId,
+    name: input.name,
+    bio: "",
+    avatarUrl: input.avatarUrl,
+    links: [],
+  };
+  profiles.push(profile);
+
+  updateTag(usernameTag(username));
+  updateTag(ownerTag(ownerId));
+  updateTag(ALL_USERNAMES_TAG);
+  return structuredClone(profile);
+}
+
+/** Updates the profile owned by `ownerId`. There is no way to target someone else's. */
+export async function updateOwnProfile(ownerId: string, edit: ProfileEdit): Promise<Profile> {
+  const profile = profiles.find((p) => p.ownerId === ownerId);
+  if (!profile) throw new ProfileError("You don't have a page yet.");
+
+  profile.name = edit.name;
+  profile.bio = edit.bio;
+  profile.links = edit.links;
+
+  updateTag(usernameTag(profile.username));
+  updateTag(ownerTag(ownerId));
+  return structuredClone(profile);
 }
