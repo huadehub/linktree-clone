@@ -280,7 +280,7 @@ function LinkForm({
         name="title"
         defaultValue={title}
         placeholder="My portfolio"
-        maxLength={100}
+        maxLength={60}
         autoFocus={Boolean(link)}
         error={state.errors?.title}
       />

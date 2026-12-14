@@ -1,11 +1,11 @@
-// Fake profile data, held in memory. Swap the function bodies below for real
-// database queries later; pages and actions only depend on these functions and
-// types.
+// Fake profile data. Swap the function bodies for real database queries later;
+// pages and server actions only depend on these functions and types.
 //
-// Edits made through the link mutations live in this server process only: they
-// reset on restart and aren't shared between server instances.
+// Profiles live in a module-level array, so edits made from /dashboard last
+// only as long as the server process (and on Vercel, only within one function
+// instance). That's fine for a demo; a database fixes it.
 
-import { cacheTag } from "next/cache";
+import { cacheTag, updateTag } from "next/cache";
 
 export type ProfileLink = {
   id: string;
@@ -15,15 +15,23 @@ export type ProfileLink = {
 
 export type Profile = {
   username: string;
+  /** Clerk user id of the owner. `null` for the demo profiles nobody owns. */
+  ownerId: string | null;
   name: string;
   bio: string;
   avatarUrl: string;
   links: ProfileLink[];
 };
 
+/** Fields saved by the profile form. Links are edited one at a time (see the link writes below). */
+export type ProfileEdit = Pick<Profile, "name" | "bio">;
+
+export type LinkInput = Pick<ProfileLink, "title" | "url">;
+
 const profiles: Profile[] = [
   {
     username: "ada",
+    ownerId: null,
     name: "Ada Lovelace",
     bio: "Writing the first programs, one punch card at a time.",
     avatarUrl: "/avatars/ada.svg",
@@ -36,6 +44,7 @@ const profiles: Profile[] = [
   },
   {
     username: "sam",
+    ownerId: null,
     name: "Sam Rivera",
     bio: "Designer & illustrator. Coffee-powered.",
     avatarUrl: "/avatars/sam.svg",
@@ -47,6 +56,7 @@ const profiles: Profile[] = [
   },
   {
     username: "river",
+    ownerId: null,
     name: "River Chen",
     bio: "Podcasts about food, travel and everything in between.",
     avatarUrl: "/avatars/river.svg",
@@ -57,78 +67,168 @@ const profiles: Profile[] = [
   },
 ];
 
-/** Cache tag for everything derived from one profile. Pass to `updateTag` after a mutation. */
-export function profileTag(username: string): string {
-  return `profile:${username.toLowerCase()}`;
-}
+/** Usernames that would collide with app routes. */
+const RESERVED_USERNAMES = new Set([
+  "api",
+  "dashboard",
+  "sign-in",
+  "sign-up",
+  "settings",
+  "admin",
+  "_next",
+]);
 
-function findProfile(username: string): Profile | undefined {
-  return profiles.find((p) => p.username === username.toLowerCase());
-}
+export const USERNAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
+
+const usernameTag = (username: string) => `profile:${username}`;
+const ownerTag = (ownerId: string) => `owner:${ownerId}`;
+const ALL_USERNAMES_TAG = "usernames";
+
+// ---------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------
 
 export async function getProfile(username: string): Promise<Profile | null> {
   "use cache";
-  cacheTag(profileTag(username));
-  return findProfile(username) ?? null;
+  const key = username.toLowerCase();
+  cacheTag(usernameTag(key));
+  return structuredClone(profiles.find((p) => p.username === key) ?? null);
 }
 
 export async function getAllUsernames(): Promise<string[]> {
   "use cache";
+  cacheTag(ALL_USERNAMES_TAG);
   return profiles.map((p) => p.username);
 }
 
-export type LinkInput = Pick<ProfileLink, "title" | "url">;
+/**
+ * The profile owned by a Clerk user, if any. Callers must pass the id of the
+ * signed-in user (from `auth()`), never an id taken from the request.
+ */
+export async function getProfileByOwner(ownerId: string): Promise<Profile | null> {
+  "use cache";
+  cacheTag(ownerTag(ownerId));
+  return structuredClone(profiles.find((p) => p.ownerId === ownerId) ?? null);
+}
 
-// Link mutations. Each returns null when the profile or link doesn't exist.
-// Callers validate input and invalidate `profileTag(username)` afterwards.
+// ---------------------------------------------------------------------------
+// Writes (call only from server actions, after checking `auth()`)
+// ---------------------------------------------------------------------------
 
-export async function addLink(
-  username: string,
-  input: LinkInput,
-): Promise<ProfileLink | null> {
-  const profile = findProfile(username);
+export class ProfileError extends Error {}
+
+export async function createProfile(
+  ownerId: string,
+  input: { username: string; name: string; avatarUrl: string },
+): Promise<Profile> {
+  const username = input.username.toLowerCase();
+  if (!USERNAME_PATTERN.test(username)) {
+    throw new ProfileError(
+      "Usernames are 3–30 characters: lowercase letters, numbers and dashes, not starting or ending with a dash.",
+    );
+  }
+  if (RESERVED_USERNAMES.has(username)) {
+    throw new ProfileError("That username is reserved.");
+  }
+  if (profiles.some((p) => p.ownerId === ownerId)) {
+    throw new ProfileError("You already have a page.");
+  }
+  if (profiles.some((p) => p.username === username)) {
+    throw new ProfileError("That username is taken.");
+  }
+
+  const profile: Profile = {
+    username,
+    ownerId,
+    name: input.name,
+    bio: "",
+    avatarUrl: input.avatarUrl,
+    links: [],
+  };
+  profiles.push(profile);
+
+  updateTag(usernameTag(username));
+  updateTag(ownerTag(ownerId));
+  updateTag(ALL_USERNAMES_TAG);
+  return structuredClone(profile);
+}
+
+/** Updates the profile owned by `ownerId`. There is no way to target someone else's. */
+export async function updateOwnProfile(ownerId: string, edit: ProfileEdit): Promise<Profile> {
+  const profile = ownProfile(ownerId);
+  if (!profile) throw new ProfileError("You don't have a page yet.");
+
+  profile.name = edit.name;
+  profile.bio = edit.bio;
+
+  invalidate(profile);
+  return structuredClone(profile);
+}
+
+// Link writes. Like `updateOwnProfile`, each only touches the profile owned by
+// `ownerId`, and returns null when that profile or the link doesn't exist.
+
+export async function addLink(ownerId: string, input: LinkInput): Promise<ProfileLink | null> {
+  const profile = ownProfile(ownerId);
   if (!profile) return null;
   const link: ProfileLink = { id: crypto.randomUUID(), ...input };
   profile.links.push(link);
-  return link;
+  invalidate(profile);
+  return structuredClone(link);
 }
 
 export async function updateLink(
-  username: string,
+  ownerId: string,
   linkId: string,
   input: LinkInput,
 ): Promise<ProfileLink | null> {
-  const link = findProfile(username)?.links.find((l) => l.id === linkId);
-  if (!link) return null;
+  const profile = ownProfile(ownerId);
+  const link = profile?.links.find((l) => l.id === linkId);
+  if (!profile || !link) return null;
   Object.assign(link, input);
-  return link;
+  invalidate(profile);
+  return structuredClone(link);
 }
 
-export async function deleteLink(
-  username: string,
-  linkId: string,
-): Promise<ProfileLink | null> {
-  const profile = findProfile(username);
-  const index = profile?.links.findIndex((l) => l.id === linkId) ?? -1;
-  if (!profile || index === -1) return null;
-  return profile.links.splice(index, 1)[0];
+export async function deleteLink(ownerId: string, linkId: string): Promise<ProfileLink | null> {
+  const profile = ownProfile(ownerId);
+  if (!profile) return null;
+  // Refresh even when the link is already gone, so a stale dashboard drops it.
+  invalidate(profile);
+  const index = profile.links.findIndex((l) => l.id === linkId);
+  if (index === -1) return null;
+  const [deleted] = profile.links.splice(index, 1);
+  return deleted;
 }
 
 /**
- * Puts the profile's links in the order of `linkIds`, which must contain every
+ * Puts the owner's links in the order of `linkIds`, which must contain every
  * existing link id exactly once. Returns null otherwise.
  */
 export async function reorderLinks(
-  username: string,
+  ownerId: string,
   linkIds: string[],
 ): Promise<ProfileLink[] | null> {
-  const profile = findProfile(username);
-  if (!profile || linkIds.length !== profile.links.length) return null;
+  const profile = ownProfile(ownerId);
+  if (!profile) return null;
+  // Refresh even on a stale order, so the dashboard shows the current list.
+  invalidate(profile);
+  if (linkIds.length !== profile.links.length) return null;
   const byId = new Map(profile.links.map((l) => [l.id, l]));
   const reordered = linkIds.map((id) => byId.get(id));
   if (new Set(linkIds).size !== linkIds.length || reordered.includes(undefined)) {
     return null;
   }
   profile.links = reordered as ProfileLink[];
-  return profile.links;
+  return structuredClone(profile.links);
+}
+
+function ownProfile(ownerId: string): Profile | undefined {
+  return profiles.find((p) => p.ownerId === ownerId);
+}
+
+/** Refreshes the cached reads of `profile` (its public page and the owner's dashboard). */
+function invalidate(profile: Profile) {
+  updateTag(usernameTag(profile.username));
+  if (profile.ownerId) updateTag(ownerTag(profile.ownerId));
 }

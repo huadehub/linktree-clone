@@ -1,6 +1,6 @@
 # Linktree Clone
 
-A "link in bio" app: each user gets a public page at `/<username>` with their name, avatar and a list of links, and edits their links at `/dashboard`.
+A "link in bio" app: each user gets a public page at `/<username>` with their name, avatar and a list of links. Users sign in with **Clerk** and edit their own page at `/dashboard`.
 
 @AGENTS.md
 
@@ -11,8 +11,9 @@ A "link in bio" app: each user gets a public page at `/<username>` with their na
 - **React 19**, **TypeScript** (strict), path alias `@/*` → `src/*`.
 - **Tailwind CSS v4**: configured in CSS (`src/app/globals.css`, `@import "tailwindcss"` + `@theme`). There is no `tailwind.config.js`.
 - **ESLint** (flat config, `eslint-config-next`).
+- **Clerk** (`@clerk/nextjs` v7) for sign-in. Env vars: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` (in `.env.local` locally; `vercel integration add clerk` provisions them on Vercel). Without them `npm run build` and production fail; `npm run dev` falls back to Clerk "keyless" mode with temporary keys in `.clerk/` (gitignored). Keyless is off when Clerk detects an automated environment (CI, AI agents); there, set the keys.
 - **npm** is the package manager (`package-lock.json` is committed).
-- Deploys to **Vercel**: import the repo in Vercel, no env vars needed yet. `vercel.json` pins `"framework": "nextjs"` so the project builds as Next.js even if the dashboard preset is wrong (a preset of "Other" serves only `public/` and every page 404s).
+- Deploys to **Vercel**: import the repo in Vercel and add the Clerk env vars. `vercel.json` pins `"framework": "nextjs"` so the project builds as Next.js even if the dashboard preset is wrong (a preset of "Other" serves only `public/` and every page 404s).
 
 ## Commands
 
@@ -32,36 +33,42 @@ Before calling work done, run `npm run lint` and `npm run build`.
 ```
 src/
   app/
-    layout.tsx              root layout, fonts (Geist), site metadata
+    layout.tsx              root layout, fonts (Geist), site metadata, <ClerkProvider>
     globals.css             Tailwind entry + theme tokens (light/dark)
     page.tsx                home page, lists demo profiles
     [username]/
       page.tsx              public profile page (avatar, name, bio, links)
       not-found.tsx         shown for unknown usernames
     dashboard/
-      page.tsx              link editor page for the current user
-      link-editor.tsx       client UI: add, edit, delete, reorder (optimistic)
-      actions.ts            Server Actions: validate input, mutate, updateTag
+      page.tsx              signed-in owner's editor (claim a username, then edit name/bio and links)
+      actions.ts            server actions: claimUsername, saveProfile, addLink/updateLink/deleteLink/reorderLinks (each re-checks auth())
+      claim-form.tsx        client form for claiming a username
+      profile-form.tsx      client form for editing name and bio
+      link-editor.tsx       client UI for links: add, edit, delete, reorder (optimistic delete/reorder)
+    sign-in/[[...sign-in]]/ Clerk <SignIn>
+    sign-up/[[...sign-up]]/ Clerk <SignUp>
+  components/
+    auth-nav.tsx            client-side Sign in / Dashboard / <UserButton> nav
   lib/
-    profiles.ts             Profile/ProfileLink types + fake data + reads and link mutations
-    current-user.ts         getCurrentUsername(): hard-coded "ada" until auth exists
+    profiles.ts             Profile types + in-memory data + reads and owner-scoped writes
+  proxy.ts                  clerkMiddleware; redirects signed-out /dashboard visitors to sign-in
 public/
-  avatars/                  placeholder avatar SVGs for the fake profiles
+  avatars/                  placeholder avatar SVGs
 ```
 
 ## Conventions
 
-- **Data access goes through `src/lib/profiles.ts`.** Pages only call `getProfile(username)` and `getAllUsernames()`; Server Actions call `addLink` / `updateLink` / `deleteLink` / `reorderLinks`. The data is hard-coded and mutated in memory for now. When a real database is added, replace those function bodies and keep the signatures.
-- **Mutations are Server Actions** (`src/app/dashboard/actions.ts`). They get the user from `getCurrentUsername()`, never from the client, validate every input (link URLs must be http(s)), then call `updateTag(profileTag(username))` so the dashboard and the public page show the change. `getProfile` tags its cache entry with `profileTag(username)`.
+- **Data access goes through `src/lib/profiles.ts`.** Pages call `getProfile(username)`, `getAllUsernames()` and `getProfileByOwner(userId)`; dashboard actions call `createProfile`, `updateOwnProfile` and the owner-scoped link writes `addLink` / `updateLink` / `deleteLink` / `reorderLinks`. The data is an in-memory array for now (demo profiles have `ownerId: null`; dashboard edits are lost on restart and aren't shared across Vercel instances). When a real database is added, replace those function bodies and keep the signatures.
+- **Authorization:** the proxy is only the first gate. Every server action gets the user id from `auth()` itself and writes only the profile whose `ownerId` matches; never take a user id or username to edit from the form. Reads that depend on the session go behind `<Suspense>` (Cache Components).
+- Writes in `profiles.ts` call `updateTag` on the `profile:<username>`, `owner:<userId>` and `usernames` tags that the cached reads set. Usernames that would collide with routes (`dashboard`, `sign-in`, …) are reserved in `profiles.ts`; add new top-level routes there too.
+- Link URLs must be `http(s)` (validated in `actions.ts`; a bare `example.com` becomes `https://example.com`) because they render as `<a href>` on the public page.
 - Data functions use `"use cache"` so the profile pages prerender. `generateStaticParams` prerenders the known usernames at build time; any other username renders on request.
 - Page props are typed with the generated global helpers: `PageProps<"/[username]">`, `LayoutProps<"/">`.
-- Avatars use `next/image`. Remote avatar hosts must be added to `images.remotePatterns` in `next.config.ts`.
+- Avatars use `next/image`. Remote avatar hosts must be added to `images.remotePatterns` in `next.config.ts` (`img.clerk.com` is, for signed-up users' Clerk profile images).
+- Clerk components that read the URL (`<SignIn>`, `<SignUp>`) must sit inside `<Suspense>` or the build fails. Prefer client-side Clerk components/hooks (`useAuth`) in shared UI so public pages stay static.
 - Profile links open in a new tab with `rel="noopener noreferrer"`.
 
 ## Known behavior
 
-- **There is no auth yet.** `/dashboard` always edits `ada`, and anyone who can reach the site can call the link actions. Add auth in `src/lib/current-user.ts` before storing real data.
-- **Dashboard edits live in server memory.** They reset when the server restarts or redeploys, and on Vercel they aren't shared between function instances, so a reload can show an older list. This goes away once `profiles.ts` talks to a database.
-
-- An unknown username (`/nobody`) renders the not-found UI with a `noindex` robots tag. On Vercel it returns a **404**. Locally under `next start` it returns **200**, because with Cache Components the static shell is streamed before `notFound()` runs. Don't "fix" the local 200; it only matters if the app is self-hosted, in which case check the username in `src/proxy.ts` and return a 404 there (see `node_modules/next/dist/docs/app/api-reference/file-conventions/loading.md`, "Status codes").
+- An unknown username (`/nobody`) renders the not-found UI with a `noindex` robots tag. On Vercel it returns a **404**. Locally under `next start` it returns **200**, because with Cache Components the static shell is streamed before `notFound()` runs. Don't "fix" the local 200; it only matters if the app is self-hosted, in which case check the username in `src/proxy.ts` (inside the `clerkMiddleware` callback) and return a 404 there (see `node_modules/next/dist/docs/app/api-reference/file-conventions/loading.md`, "Status codes").
 - `next dev` / `next build` may rewrite the managed blocks in `AGENTS.md`. Commit those changes rather than reverting them.
