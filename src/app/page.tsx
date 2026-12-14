@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AuthNav } from "@/components/auth-nav";
 import { getAllUsernames, getProfile } from "@/lib/profiles";
 import { getTheme } from "@/lib/themes";
 
@@ -9,10 +10,14 @@ export default async function Home() {
   );
 
   return (
+    <>
+    <header className="flex justify-end px-4 py-3">
+      <AuthNav />
+    </header>
     <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4 py-16 text-center">
       <h1 className="text-3xl font-semibold tracking-tight">Linktree Clone</h1>
       <p className="max-w-sm text-zinc-600 dark:text-zinc-400">
-        One page for all your links. Try a demo profile:
+        One page for all your links. Sign in to make yours, or try a profile:
       </p>
       <ul className="flex flex-wrap justify-center gap-3">
         {profiles.map((profile) => (
@@ -30,5 +35,6 @@ export default async function Home() {
         ))}
       </ul>
     </main>
+    </>
   );
 }
