@@ -32,9 +32,9 @@ export default function DashboardPage() {
 }
 
 async function Editor() {
-  // The proxy already redirects signed-out visitors; this is the page's own check.
-  const { userId, redirectToSignIn } = await auth();
-  if (!userId) return redirectToSignIn();
+  // The only gate for this page: signed-out visitors are sent to /sign-in.
+  // (Inside <Suspense>, so the redirect streams in after a 200, not a 307.)
+  const { userId } = await auth.protect();
 
   const profile = await getProfileByOwner(userId);
   if (!profile) return <ClaimForm />;

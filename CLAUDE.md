@@ -50,7 +50,7 @@ src/
     auth-nav.tsx            client-side Sign in / Dashboard / <UserButton> nav
   lib/
     profiles.ts             Profile types + in-memory data + reads and owner-scoped writes
-  proxy.ts                  clerkMiddleware; redirects signed-out /dashboard visitors to sign-in
+  proxy.ts                  clerkMiddleware (sessions + signInUrl); no route matching
 public/
   avatars/                  placeholder avatar SVGs
 ```
@@ -58,7 +58,7 @@ public/
 ## Conventions
 
 - **Data access goes through `src/lib/profiles.ts`.** Pages call `getProfile(username)`, `getAllUsernames()` and `getProfileByOwner(userId)`; dashboard actions call `createProfile` and `updateOwnProfile`. The data is an in-memory array for now (demo profiles have `ownerId: null`; dashboard edits are lost on restart and aren't shared across Vercel instances). When a real database is added, replace those function bodies and keep the signatures.
-- **Authorization:** the proxy is only the first gate. Every server action gets the user id from `auth()` itself and writes only the profile whose `ownerId` matches; never take a user id or username to edit from the form. Reads that depend on the session go behind `<Suspense>` (Cache Components).
+- **Authorization is per resource, not in the proxy.** Don't use Clerk's `createRouteMatcher` (deprecated). Protected pages call `await auth.protect()` inside `<Suspense>` (signed-out visitors get a 200 with a streamed redirect to `/sign-in`), and every server action gets the user id from `auth()` itself and writes only the profile whose `ownerId` matches; never take a user id or username to edit from the form. Reads that depend on the session go behind `<Suspense>` (Cache Components).
 - Writes call `updateTag` on the `profile:<username>`, `owner:<userId>` and `usernames` tags that the cached reads set. Usernames that would collide with routes (`dashboard`, `sign-in`, …) are reserved in `profiles.ts`; add new top-level routes there too.
 - Link URLs must be `http(s)` (validated in `actions.ts`) because they render as `<a href>` on the public page.
 - Data functions use `"use cache"` so the profile pages prerender. `generateStaticParams` prerenders the known usernames at build time; any other username renders on request.
