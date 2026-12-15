@@ -1,14 +1,12 @@
-import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+import { clerkMiddleware } from "@clerk/nextjs/server";
 
-// Signed-out visitors to /dashboard are redirected to /sign-in. This is the
-// first gate only: the dashboard page and its server actions check `auth()`
-// again and only ever touch the signed-in user's own profile.
-const isProtectedRoute = createRouteMatcher(["/dashboard(.*)"]);
-
-export default clerkMiddleware(async (auth, req) => {
-  if (isProtectedRoute(req)) {
-    await auth.protect();
-  }
+// Clerk needs the middleware to read sessions, but it makes no access
+// decisions here: /dashboard and its server actions each check auth()
+// themselves. signInUrl keeps redirects on the app's own /sign-in page
+// instead of Clerk's hosted Account Portal.
+export default clerkMiddleware({
+  signInUrl: "/sign-in",
+  signUpUrl: "/sign-up",
 });
 
 export const config = {
