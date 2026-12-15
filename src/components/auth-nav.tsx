@@ -1,27 +1,45 @@
 "use client";
 
 import Link from "next/link";
-import { SignInButton, UserButton, useAuth } from "@clerk/nextjs";
+import { UserButton, useAuth } from "@clerk/nextjs";
 
-/** Sign-in / dashboard links. Client-side so pages using it stay static. */
+/**
+ * Right side of the navbar: Log in / Sign up for visitors, Dashboard + account
+ * menu once signed in. Client-side so pages using it stay static.
+ */
 export function AuthNav() {
   const { isLoaded, isSignedIn } = useAuth();
 
   return (
-    <nav className="flex h-8 items-center gap-3 text-sm">
-      {!isLoaded ? null : isSignedIn ? (
+    <nav aria-label="Account" className="flex h-8 items-center gap-2 text-sm whitespace-nowrap sm:gap-3">
+      {!isLoaded ? (
+        // Same footprint as the signed-out buttons so nothing shifts on load.
+        <span aria-hidden className="h-8 w-40" />
+      ) : isSignedIn ? (
         <>
-          <Link href="/dashboard" className="font-medium hover:underline">
+          <Link
+            href="/dashboard"
+            className="rounded-full px-3 py-1.5 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
             Dashboard
           </Link>
           <UserButton />
         </>
       ) : (
-        <SignInButton>
-          <button className="rounded-full px-3 py-1 font-medium ring-1 ring-zinc-300 hover:bg-zinc-100 dark:ring-zinc-700 dark:hover:bg-zinc-800">
-            Sign in
-          </button>
-        </SignInButton>
+        <>
+          <Link
+            href="/sign-in"
+            className="rounded-full px-3 py-1.5 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
+            Log in
+          </Link>
+          <Link
+            href="/sign-up"
+            className="rounded-full bg-zinc-900 px-4 py-1.5 font-medium text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+          >
+            Sign up free
+          </Link>
+        </>
       )}
     </nav>
   );
