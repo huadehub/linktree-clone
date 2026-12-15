@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { claimUsername, type FormState } from "./actions";
 
-export function ClaimForm() {
+export function ClaimForm({ defaultUsername = "" }: { defaultUsername?: string }) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(claimUsername, {});
 
   return (
@@ -24,6 +24,7 @@ export function ClaimForm() {
           pattern="[a-z0-9][a-z0-9\-]{1,28}[a-z0-9]"
           title="3–30 lowercase letters, numbers or dashes"
           autoComplete="off"
+          defaultValue={defaultUsername}
           className="flex-1 bg-transparent py-2 pr-3 outline-none"
           placeholder="yourname"
         />
