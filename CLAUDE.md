@@ -48,7 +48,8 @@ src/
     sign-in/[[...sign-in]]/ Clerk <SignIn>
     sign-up/[[...sign-up]]/ Clerk <SignUp>
   components/
-    auth-nav.tsx            client-side Sign in / Dashboard / <UserButton> nav
+    site-header.tsx         navbar (logo + AuthNav) on home, dashboard, sign-in/up; not on public profiles
+    auth-nav.tsx            client-side CTAs: Log in / Sign up free, or Dashboard + <UserButton>
   lib/
     profiles.ts             Profile types + in-memory data + reads and owner-scoped writes
   proxy.ts                  clerkMiddleware (sessions + signInUrl); no route matching
