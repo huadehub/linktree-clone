@@ -40,10 +40,11 @@ src/
       page.tsx              public profile page (avatar, name, bio, links)
       not-found.tsx         shown for unknown usernames
     dashboard/
-      page.tsx              signed-in owner's editor (claim a username, then edit name/bio/links)
-      actions.ts            server actions: claimUsername, saveProfile (each re-checks auth())
+      page.tsx              signed-in owner's editor (claim a username, then edit name/bio and links)
+      actions.ts            server actions: claimUsername, saveProfile, addLink/updateLink/deleteLink/reorderLinks (each re-checks auth())
       claim-form.tsx        client form for claiming a username
-      profile-form.tsx      client form for editing the profile
+      profile-form.tsx      client form for editing name and bio
+      link-editor.tsx       client UI for links: add, edit, delete, reorder (optimistic delete/reorder)
     sign-in/[[...sign-in]]/ Clerk <SignIn>
     sign-up/[[...sign-up]]/ Clerk <SignUp>
   components/
@@ -57,10 +58,10 @@ public/
 
 ## Conventions
 
-- **Data access goes through `src/lib/profiles.ts`.** Pages call `getProfile(username)`, `getAllUsernames()` and `getProfileByOwner(userId)`; dashboard actions call `createProfile` and `updateOwnProfile`. The data is an in-memory array for now (demo profiles have `ownerId: null`; dashboard edits are lost on restart and aren't shared across Vercel instances). When a real database is added, replace those function bodies and keep the signatures.
+- **Data access goes through `src/lib/profiles.ts`.** Pages call `getProfile(username)`, `getAllUsernames()` and `getProfileByOwner(userId)`; dashboard actions call `createProfile`, `updateOwnProfile` and the owner-scoped link writes `addLink` / `updateLink` / `deleteLink` / `reorderLinks`. The data is an in-memory array for now (demo profiles have `ownerId: null`; dashboard edits are lost on restart and aren't shared across Vercel instances). When a real database is added, replace those function bodies and keep the signatures.
 - **Authorization is per resource, not in the proxy.** Don't use Clerk's `createRouteMatcher` (deprecated). Protected pages call `await auth.protect()` inside `<Suspense>` (signed-out visitors get a 200 with a streamed redirect to `/sign-in`), and every server action gets the user id from `auth()` itself and writes only the profile whose `ownerId` matches; never take a user id or username to edit from the form. Reads that depend on the session go behind `<Suspense>` (Cache Components).
-- Writes call `updateTag` on the `profile:<username>`, `owner:<userId>` and `usernames` tags that the cached reads set. Usernames that would collide with routes (`dashboard`, `sign-in`, …) are reserved in `profiles.ts`; add new top-level routes there too.
-- Link URLs must be `http(s)` (validated in `actions.ts`) because they render as `<a href>` on the public page.
+- Writes in `profiles.ts` call `updateTag` on the `profile:<username>`, `owner:<userId>` and `usernames` tags that the cached reads set. Usernames that would collide with routes (`dashboard`, `sign-in`, …) are reserved in `profiles.ts`; add new top-level routes there too.
+- Link URLs must be `http(s)` (validated in `actions.ts`; a bare `example.com` becomes `https://example.com`) because they render as `<a href>` on the public page.
 - Data functions use `"use cache"` so the profile pages prerender. `generateStaticParams` prerenders the known usernames at build time; any other username renders on request.
 - Page props are typed with the generated global helpers: `PageProps<"/[username]">`, `LayoutProps<"/">`.
 - Avatars use `next/image`. Remote avatar hosts must be added to `images.remotePatterns` in `next.config.ts` (`img.clerk.com` is, for signed-up users' Clerk profile images).
@@ -69,5 +70,5 @@ public/
 
 ## Known behavior
 
-- An unknown username (`/nobody`) renders the not-found UI with a `noindex` robots tag. On Vercel it returns a **404**. Locally under `next start` it returns **200**, because with Cache Components the static shell is streamed before `notFound()` runs. Don't "fix" the local 200; it only matters if the app is self-hosted, in which case check the username in `src/proxy.ts` (inside the `clerkMiddleware` callback) and return a 404 there (see `node_modules/next/dist/docs/app/api-reference/file-conventions/loading.md`, "Status codes").
+- An unknown username (`/nobody`) renders the not-found UI with a `noindex` robots tag. On Vercel it returns a **404**. Locally under `next start` it returns **200**, because with Cache Components the static shell is streamed before `notFound()` runs. Don't "fix" the local 200; it only matters if the app is self-hosted, in which case check the username in `src/proxy.ts` (pass a callback to `clerkMiddleware`) and return a 404 there (see `node_modules/next/dist/docs/app/api-reference/file-conventions/loading.md`, "Status codes").
 - `next dev` / `next build` may rewrite the managed blocks in `AGENTS.md`. Commit those changes rather than reverting them.

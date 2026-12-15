@@ -7,6 +7,8 @@
 
 import { cacheTag, updateTag } from "next/cache";
 
+import { defaultThemeId, type ThemeId } from "@/lib/themes";
+
 export type ProfileLink = {
   id: string;
   title: string;
@@ -20,10 +22,15 @@ export type Profile = {
   name: string;
   bio: string;
   avatarUrl: string;
+  /** Page look (colors + button style). See `src/lib/themes.ts`. */
+  theme: ThemeId;
   links: ProfileLink[];
 };
 
-export type ProfileEdit = Pick<Profile, "name" | "bio" | "links">;
+/** Fields saved by the profile form. Links are edited one at a time (see the link writes below). */
+export type ProfileEdit = Pick<Profile, "name" | "bio">;
+
+export type LinkInput = Pick<ProfileLink, "title" | "url">;
 
 const profiles: Profile[] = [
   {
@@ -32,6 +39,7 @@ const profiles: Profile[] = [
     name: "Ada Lovelace",
     bio: "Writing the first programs, one punch card at a time.",
     avatarUrl: "/avatars/ada.svg",
+    theme: "classic",
     links: [
       { id: "1", title: "My blog", url: "https://example.com/ada/blog" },
       { id: "2", title: "Notes on the Analytical Engine", url: "https://example.com/ada/notes" },
@@ -45,6 +53,7 @@ const profiles: Profile[] = [
     name: "Sam Rivera",
     bio: "Designer & illustrator. Coffee-powered.",
     avatarUrl: "/avatars/sam.svg",
+    theme: "sunset",
     links: [
       { id: "1", title: "Portfolio", url: "https://example.com/sam" },
       { id: "2", title: "Dribbble", url: "https://dribbble.com" },
@@ -57,6 +66,7 @@ const profiles: Profile[] = [
     name: "River Chen",
     bio: "Podcasts about food, travel and everything in between.",
     avatarUrl: "/avatars/river.svg",
+    theme: "retro",
     links: [
       { id: "1", title: "Latest episode", url: "https://example.com/river/latest" },
       { id: "2", title: "YouTube", url: "https://youtube.com" },
@@ -140,6 +150,7 @@ export async function createProfile(
     name: input.name,
     bio: "",
     avatarUrl: input.avatarUrl,
+    theme: defaultThemeId,
     links: [],
   };
   profiles.push(profile);
@@ -152,14 +163,80 @@ export async function createProfile(
 
 /** Updates the profile owned by `ownerId`. There is no way to target someone else's. */
 export async function updateOwnProfile(ownerId: string, edit: ProfileEdit): Promise<Profile> {
-  const profile = profiles.find((p) => p.ownerId === ownerId);
+  const profile = ownProfile(ownerId);
   if (!profile) throw new ProfileError("You don't have a page yet.");
 
   profile.name = edit.name;
   profile.bio = edit.bio;
-  profile.links = edit.links;
 
-  updateTag(usernameTag(profile.username));
-  updateTag(ownerTag(ownerId));
+  invalidate(profile);
   return structuredClone(profile);
+}
+
+// Link writes. Like `updateOwnProfile`, each only touches the profile owned by
+// `ownerId`, and returns null when that profile or the link doesn't exist.
+
+export async function addLink(ownerId: string, input: LinkInput): Promise<ProfileLink | null> {
+  const profile = ownProfile(ownerId);
+  if (!profile) return null;
+  const link: ProfileLink = { id: crypto.randomUUID(), ...input };
+  profile.links.push(link);
+  invalidate(profile);
+  return structuredClone(link);
+}
+
+export async function updateLink(
+  ownerId: string,
+  linkId: string,
+  input: LinkInput,
+): Promise<ProfileLink | null> {
+  const profile = ownProfile(ownerId);
+  const link = profile?.links.find((l) => l.id === linkId);
+  if (!profile || !link) return null;
+  Object.assign(link, input);
+  invalidate(profile);
+  return structuredClone(link);
+}
+
+export async function deleteLink(ownerId: string, linkId: string): Promise<ProfileLink | null> {
+  const profile = ownProfile(ownerId);
+  if (!profile) return null;
+  // Refresh even when the link is already gone, so a stale dashboard drops it.
+  invalidate(profile);
+  const index = profile.links.findIndex((l) => l.id === linkId);
+  if (index === -1) return null;
+  const [deleted] = profile.links.splice(index, 1);
+  return deleted;
+}
+
+/**
+ * Puts the owner's links in the order of `linkIds`, which must contain every
+ * existing link id exactly once. Returns null otherwise.
+ */
+export async function reorderLinks(
+  ownerId: string,
+  linkIds: string[],
+): Promise<ProfileLink[] | null> {
+  const profile = ownProfile(ownerId);
+  if (!profile) return null;
+  // Refresh even on a stale order, so the dashboard shows the current list.
+  invalidate(profile);
+  if (linkIds.length !== profile.links.length) return null;
+  const byId = new Map(profile.links.map((l) => [l.id, l]));
+  const reordered = linkIds.map((id) => byId.get(id));
+  if (new Set(linkIds).size !== linkIds.length || reordered.includes(undefined)) {
+    return null;
+  }
+  profile.links = reordered as ProfileLink[];
+  return structuredClone(profile.links);
+}
+
+function ownProfile(ownerId: string): Profile | undefined {
+  return profiles.find((p) => p.ownerId === ownerId);
+}
+
+/** Refreshes the cached reads of `profile` (its public page and the owner's dashboard). */
+function invalidate(profile: Profile) {
+  updateTag(usernameTag(profile.username));
+  if (profile.ownerId) updateTag(ownerTag(profile.ownerId));
 }

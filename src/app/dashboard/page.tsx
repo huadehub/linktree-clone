@@ -5,6 +5,7 @@ import { auth } from "@clerk/nextjs/server";
 import { AuthNav } from "@/components/auth-nav";
 import { getProfileByOwner } from "@/lib/profiles";
 import { ClaimForm } from "./claim-form";
+import { LinkEditor } from "./link-editor";
 import { ProfileForm } from "./profile-form";
 
 export const metadata: Metadata = {
@@ -40,16 +41,15 @@ async function Editor() {
   if (!profile) return <ClaimForm />;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-10">
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         Live at{" "}
         <Link href={`/${profile.username}`} className="font-medium text-zinc-900 underline dark:text-white">
           /{profile.username}
         </Link>
       </p>
-      <ProfileForm
-        profile={{ name: profile.name, bio: profile.bio, links: profile.links }}
-      />
+      <ProfileForm profile={{ name: profile.name, bio: profile.bio }} />
+      <LinkEditor links={profile.links} />
     </div>
   );
 }
