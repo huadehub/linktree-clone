@@ -35,7 +35,7 @@ src/
   app/
     layout.tsx              root layout, fonts (Geist), site metadata, <ClerkProvider>
     globals.css             Tailwind entry + theme tokens (light/dark)
-    page.tsx                home page, lists demo profiles
+    page.tsx                marketing home page: hero + claim box, looks, how it works, examples, FAQ, footer
     [username]/
       page.tsx              public profile page (avatar, name, bio, links)
       not-found.tsx         shown for unknown usernames
@@ -48,8 +48,12 @@ src/
     sign-in/[[...sign-in]]/ Clerk <SignIn>
     sign-up/[[...sign-up]]/ Clerk <SignUp>
   components/
-    site-header.tsx         navbar (logo + AuthNav) on home, dashboard, sign-in/up; not on public profiles
+    site-header.tsx         navbar (SiteLogo + AuthNav) on dashboard, sign-in/up; not on home or public profiles
     auth-nav.tsx            client-side CTAs: Log in / Sign up free, or Dashboard + <UserButton>
+    landing-nav.tsx         home page's floating pill nav (section links + the same CTAs, larger)
+    claim-username-form.tsx home page "Claim your page" box: GET /dashboard?username=…, which pre-fills ClaimForm
+    phone-preview.tsx       a profile rendered in its theme inside a phone frame
+    site-logo.tsx           chain-link mark + wordmark linking home (used by both navs and the footer)
   lib/
     profiles.ts             Profile types + in-memory data + reads and owner-scoped writes
   proxy.ts                  clerkMiddleware (sessions + signInUrl); no route matching
